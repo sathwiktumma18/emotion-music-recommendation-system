@@ -353,45 +353,92 @@ def page_app():
         </div>""",unsafe_allow_html=True)
         st.markdown("<div style='height:12px'></div>",unsafe_allow_html=True)
 
-        if st.button("✨  Scan My Emotion Now",key="scan_btn"):
-            cap=cv2.VideoCapture(0); face_cascade=cv2.CascadeClassifier(HAAR_PATH)
-            count,temp=0,[]
-            live=st.empty(); info=st.empty()
-            info.markdown("<div class='alert-ok'>⏳ Scanning… look at the camera!</div>",unsafe_allow_html=True)
-            while True:
-                ret,frame=cap.read()
-                if not ret:
-                    info.markdown("<div class='alert-err'>⚠️ Cannot access webcam.</div>",unsafe_allow_html=True); break
-                gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
-                faces=face_cascade.detectMultiScale(gray,scaleFactor=1.3,minNeighbors=5)
-                count+=1
-                for (x,y,w,h) in faces:
-                    cv2.rectangle(frame,(x,y-50),(x+w,y+h+10),(99,102,241),2)
-                    roi=gray[y:y+h,x:x+w]
-                    crop=np.expand_dims(np.expand_dims(cv2.resize(roi,(48,48)),-1),0)
-                    pred=model.predict(crop,verbose=0)
-                    idx=int(np.argmax(pred)); emo=EMOTION_DICT[idx]; temp.append(emo)
-                    cv2.putText(frame,f"{EMOTION_EMOJI.get(emo,'')} {emo}",
-                                (x+5,y-55),cv2.FONT_HERSHEY_SIMPLEX,0.85,(99,102,241),2)
-                live.image(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB),channels="RGB",width=640)
-                if count>=25: break
-            cap.release()
+        # ── In-Browser Camera & Image Scanner (Cloud & Mobile Ready) ───────────────
+        cam_photo = st.camera_input("📸 Take a photo to scan emotion")
+        uploaded_photo = st.file_uploader("Or upload a photo with your face", type=["jpg", "jpeg", "png"])
+        
+        proc_frame = None
+        if cam_photo is not None:
+            bytes_data = cam_photo.getvalue()
+            proc_frame = cv2.imdecode(np.frombuffer(bytes_data, np.uint8), cv2.IMREAD_COLOR)
+        elif uploaded_photo is not None:
+            bytes_data = uploaded_photo.getvalue()
+            proc_frame = cv2.imdecode(np.frombuffer(bytes_data, np.uint8), cv2.IMREAD_COLOR)
+
+        if proc_frame is not None:
+            face_cascade = cv2.CascadeClassifier(HAAR_PATH)
+            gray = cv2.cvtColor(proc_frame, cv2.COLOR_BGR2GRAY)
+            faces = face_cascade.detectMultiScale(gray, scaleFactor=1.3, minNeighbors=5)
+            temp = []
+            for (x, y, w, h) in faces:
+                cv2.rectangle(proc_frame, (x, y-50), (x+w, y+h+10), (99, 102, 241), 2)
+                roi = gray[y:y+h, x:x+w]
+                crop = np.expand_dims(np.expand_dims(cv2.resize(roi, (48, 48)), -1), 0)
+                pred = model.predict(crop, verbose=0)
+                idx = int(np.argmax(pred))
+                emo = EMOTION_DICT[idx]
+                temp.append(emo)
+                cv2.putText(proc_frame, f"{EMOTION_EMOJI.get(emo,'')} {emo}",
+                            (x+5, y-55), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (99, 102, 241), 2)
+            st.image(cv2.cvtColor(proc_frame, cv2.COLOR_BGR2RGB), channels="RGB", width=480)
             if temp:
                 detected = dedupe(temp)
                 st.session_state.detected_emotions = detected
                 st.session_state.recommendations   = get_multilingual_recs(detected, count=30)
                 st.session_state.yt_results        = None
                 st.session_state.playing_song      = None
-                # Auto YouTube search if API key set
                 if st.session_state.yt_api_key:
                     emo_str = detected[0] if detected else "Happy"
                     query   = f"Telugu {emo_str} songs 2024"
                     yt_res, err = youtube_search(query, st.session_state.yt_api_key, max_results=10)
                     if yt_res:
                         st.session_state.yt_results = yt_res
-                info.markdown("<div class='alert-ok'>✅ Done! Scroll down for your multilingual playlist 🎵</div>",unsafe_allow_html=True)
+                st.markdown(f"<div class='alert-ok'>✅ Emotion detected: {', '.join(detected)}! Scroll down for your playlist 🎵</div>", unsafe_allow_html=True)
             else:
-                info.markdown("<div class='alert-err'>⚠️ No face detected. Try better lighting.</div>",unsafe_allow_html=True)
+                st.markdown("<div class='alert-err'>⚠️ No face detected in photo. Please ensure good lighting and face the camera.</div>", unsafe_allow_html=True)
+
+        with st.expander("Or use live hardware webcam stream (for local desktop running)"):
+            if st.button("✨  Scan Live Stream", key="scan_btn"):
+                try:
+                    cap=cv2.VideoCapture(0); face_cascade=cv2.CascadeClassifier(HAAR_PATH)
+                    count,temp=0,[]
+                    live=st.empty(); info=st.empty()
+                    info.markdown("<div class='alert-ok'>⏳ Scanning… look at the camera!</div>",unsafe_allow_html=True)
+                    while True:
+                        ret,frame=cap.read()
+                        if not ret:
+                            info.markdown("<div class='alert-err'>⚠️ Cannot access hardware webcam. Please use the camera input above when running in the cloud!</div>",unsafe_allow_html=True); break
+                        gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
+                        faces=face_cascade.detectMultiScale(gray,scaleFactor=1.3,minNeighbors=5)
+                        count+=1
+                        for (x,y,w,h) in faces:
+                            cv2.rectangle(frame,(x,y-50),(x+w,y+h+10),(99,102,241),2)
+                            roi=gray[y:y+h,x:x+w]
+                            crop=np.expand_dims(np.expand_dims(cv2.resize(roi,(48,48)),-1),0)
+                            pred=model.predict(crop,verbose=0)
+                            idx=int(np.argmax(pred)); emo=EMOTION_DICT[idx]; temp.append(emo)
+                            cv2.putText(frame,f"{EMOTION_EMOJI.get(emo,'')} {emo}",
+                                        (x+5,y-55),cv2.FONT_HERSHEY_SIMPLEX,0.85,(99,102,241),2)
+                        live.image(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB),channels="RGB",width=640)
+                        if count>=25: break
+                    cap.release()
+                    if temp:
+                        detected = dedupe(temp)
+                        st.session_state.detected_emotions = detected
+                        st.session_state.recommendations   = get_multilingual_recs(detected, count=30)
+                        st.session_state.yt_results        = None
+                        st.session_state.playing_song      = None
+                        if st.session_state.yt_api_key:
+                            emo_str = detected[0] if detected else "Happy"
+                            query   = f"Telugu {emo_str} songs 2024"
+                            yt_res, err = youtube_search(query, st.session_state.yt_api_key, max_results=10)
+                            if yt_res:
+                                st.session_state.yt_results = yt_res
+                        info.markdown("<div class='alert-ok'>✅ Done! Scroll down for your multilingual playlist 🎵</div>",unsafe_allow_html=True)
+                    else:
+                        info.markdown("<div class='alert-err'>⚠️ No face detected. Try better lighting.</div>",unsafe_allow_html=True)
+                except Exception as e:
+                    st.markdown(f"<div class='alert-err'>⚠️ Live webcam error: {e}. Please use the photo camera above!</div>", unsafe_allow_html=True)
 
     # Detected emotion badges
     if st.session_state.detected_emotions:
